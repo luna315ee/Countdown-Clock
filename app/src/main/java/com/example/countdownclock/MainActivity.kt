@@ -38,7 +38,9 @@ private data class CountdownEvent(
     var target: Long,
     var favorite: Boolean,
     var createdAt: Long,
-    var imageUri: String? = null
+    var imageUri: String? = null,
+    var category: String = "General",
+    var notes: String = ""
 )
 
 data class CountdownPalette(
@@ -145,8 +147,10 @@ class MainActivity : Activity() {
     private var favoritesOnly = false
     private var newestFirst = false
     private var pendingPhotoEventId: String? = null
+    private var pendingBackupData: String? = null
     private lateinit var eventList: LinearLayout
     private lateinit var countSummary: TextView
+    private lateinit var overview: TextView
     private lateinit var searchInput: EditText
     private lateinit var filterButton: Button
     private lateinit var sortButton: Button
@@ -179,6 +183,14 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == EXPORT_REQUEST && resultCode == RESULT_OK) {
+            val uri = data?.data
+            val backup = pendingBackupData
+            if (uri != null && backup != null) try { contentResolver.openOutputStream(uri)?.use { it.write(backup.toByteArray(Charsets.UTF_8)) }; Toast.makeText(this, "Backup exported", Toast.LENGTH_SHORT).show() } catch (_: Exception) { Toast.makeText(this, "Export failed", Toast.LENGTH_LONG).show() }
+            pendingBackupData = null
+            return
+        }
+        if (requestCode == IMPORT_REQUEST && resultCode == RESULT_OK && data?.data != null) { restoreBackup(data.data!!); return }
         if (requestCode == IMAGE_PICK_REQUEST && resultCode == RESULT_OK) {
             val uri = data?.data
             val event = events.firstOrNull { it.id == pendingPhotoEventId }
@@ -207,6 +219,7 @@ class MainActivity : Activity() {
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(palette.background)
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -218,7 +231,7 @@ class MainActivity : Activity() {
         }
 
         val eyebrow = TextView(this).apply {
-            text = "COUNTDOWN CLOCK  •  VERSION 5"
+            text = "COUNTDOWN CLOCK  •  VERSION 7"
             textSize = 10f
             letterSpacing = 0.12f
             setTextColor(palette.muted)
@@ -317,7 +330,20 @@ class MainActivity : Activity() {
         content.addView(eyebrow)
         content.addView(heading)
         content.addView(intro)
+        overview = TextView(this).apply {
+            textSize = 13f
+            setTextColor(palette.text)
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = roundedBackground(palette.card, palette.border, 20)
+        }
+        content.addView(overview, matchWrap().apply { topMargin = dp(14); bottomMargin = dp(4) })
         content.addView(topRow)
+        val backupRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(12)) }
+        val backupButton = styledButton("Export backup", palette.card, palette.text).apply { setOnClickListener { exportBackup() } }
+        val restoreButton = styledButton("Import backup", palette.card, palette.text).apply { setOnClickListener { importBackup() } }
+        backupRow.addView(backupButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
+        backupRow.addView(restoreButton, LinearLayout.LayoutParams(0, dp(40), 1f))
+        content.addView(backupRow)
         content.addView(addButton, matchWrap().apply { bottomMargin = dp(8) })
         content.addView(quickLabel)
         content.addView(quickRow, matchWrap().apply { bottomMargin = dp(13) })
@@ -375,7 +401,9 @@ class MainActivity : Activity() {
                             target = item.optLong("target", now),
                             favorite = item.optBoolean("favorite", false),
                             createdAt = item.optLong("createdAt", now),
-                            imageUri = item.optString("imageUri", "").takeIf { it.isNotBlank() && it != "null" }
+                            imageUri = item.optString("imageUri", "").takeIf { it.isNotBlank() && it != "null" },
+                            category = item.optString("category", "General"),
+                            notes = item.optString("notes", "")
                         )
                     )
                 }
@@ -409,6 +437,8 @@ class MainActivity : Activity() {
                     .put("favorite", event.favorite)
                     .put("createdAt", event.createdAt)
                     .put("imageUri", event.imageUri ?: JSONObject.NULL)
+                    .put("category", event.category)
+                    .put("notes", event.notes)
             )
         }
         if (selectedWidgetId != null && events.none { it.id == selectedWidgetId }) {
@@ -449,6 +479,10 @@ class MainActivity : Activity() {
         val shown = visibleEvents()
         val favorites = events.count { it.favorite }
         countSummary.text = "${events.size} SAVED  •  $favorites FAVORITES"
+        val nowSummary = System.currentTimeMillis()
+        val nextEvent = events.filter { it.target > nowSummary }.minByOrNull { it.target }
+        val pastCount = events.count { it.target <= nowSummary }
+        overview.text = if (nextEvent == null) "✨  No upcoming countdowns\n\n${events.size} saved  •  $pastCount finished" else "⏳  NEXT UP\n${nextEvent.title}\n${formatRemaining(nextEvent.target)}\n\n${events.size} saved  •  $favorites favorites  •  $pastCount finished"
 
         if (shown.isEmpty()) {
             val emptyText = when {
@@ -509,6 +543,14 @@ class MainActivity : Activity() {
             }
         }
         titleRow.addView(favoriteButton)
+        val categoryTag = TextView(this).apply {
+            text = "${categoryEmoji(event.category)}  ${event.category}  ▾"
+            textSize = 11f
+            setTextColor(p.accent)
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = roundedBackground(p.border, p.border, 12)
+            setOnClickListener { chooseCategory(event) }
+        }
 
         val timer = TextView(this).apply {
             textSize = 23f
@@ -547,6 +589,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val extraRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, 0) }
+        val notesButton = styledButton(if (event.notes.isBlank()) "Notes" else "Notes ✓", p.card, p.text).apply { setOnClickListener { showNotes(event) } }
+        val duplicateButton = styledButton("Duplicate", p.card, p.text).apply { setOnClickListener { duplicateEvent(event) } }
+        extraRow.addView(notesButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(5) })
+        extraRow.addView(duplicateButton, LinearLayout.LayoutParams(0, dp(40), 1f))
         val photoRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -588,11 +635,13 @@ class MainActivity : Activity() {
         photoRow.addView(deleteButton, LinearLayout.LayoutParams(0, dp(42), 1f))
 
         card.addView(titleRow)
+        card.addView(categoryTag, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
         card.addView(timer)
         card.addView(date)
         card.addView(progress, LinearLayout.LayoutParams(-1, dp(6)))
         card.addView(progressLabel)
         card.addView(actionRow)
+        card.addView(extraRow)
         card.addView(photoRow)
 
         return LinearLayout(this).apply {
@@ -600,6 +649,67 @@ class MainActivity : Activity() {
             addView(card, matchWrap())
             setPadding(0, 0, 0, dp(12))
         }
+    }
+
+    private fun categoryEmoji(category: String): String = when (category) {
+        "Birthday" -> "🎂"
+        "Holiday" -> "🎉"
+        "School" -> "📚"
+        "Travel" -> "✈️"
+        "Personal" -> "💫"
+        "Work" -> "💼"
+        "Event" -> "🎟️"
+        else -> "📅"
+    }
+
+    private fun chooseCategory(event: CountdownEvent) {
+        val categories = arrayOf("General", "Birthday", "Holiday", "School", "Travel", "Personal", "Work", "Event")
+        AlertDialog.Builder(this).setTitle("Choose category")
+            .setSingleChoiceItems(categories, categories.indexOf(event.category).coerceAtLeast(0)) { dialog, which ->
+                event.category = categories[which]; saveEvents(); renderEvents(); dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showNotes(event: CountdownEvent) {
+        val input = EditText(this).apply { setText(event.notes); hint = "Add notes…"; minLines = 3; maxLines = 7; gravity = Gravity.TOP; setTextColor(palette.text); setHintTextColor(palette.muted) }
+        AlertDialog.Builder(this).setTitle("Notes · ${event.title}").setView(input)
+            .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
+                event.notes = input.text.toString().trim(); saveEvents(); renderEvents(); Toast.makeText(this, "Notes saved", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun duplicateEvent(event: CountdownEvent) {
+        val copy = CountdownEvent(UUID.randomUUID().toString(), "${event.title} (copy)", event.target, false, System.currentTimeMillis(), null, event.category, event.notes)
+        events.add(copy); if (selectedWidgetId == null) selectedWidgetId = copy.id
+        saveEvents(); renderEvents(); Toast.makeText(this, "Countdown duplicated", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun exportBackup() {
+        val data = JSONObject().put("app", "CountdownClock").put("version", 7).put("exportedAt", System.currentTimeMillis()).put("events", JSONArray().also { arr ->
+            events.forEach { e -> arr.put(JSONObject().put("id", e.id).put("title", e.title).put("target", e.target).put("favorite", e.favorite).put("createdAt", e.createdAt).put("category", e.category).put("notes", e.notes)) }
+        })
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"; putExtra(Intent.EXTRA_TITLE, "countdown-backup.json") }
+        pendingBackupData = data.toString(2); startActivityForResult(intent, EXPORT_REQUEST)
+    }
+
+    private fun importBackup() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
+        startActivityForResult(intent, IMPORT_REQUEST)
+    }
+
+    private fun restoreBackup(uri: android.net.Uri) {
+        try {
+            val json = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: throw IllegalStateException("Unable to open file")
+            val array = JSONObject(json).getJSONArray("events")
+            val imported = mutableListOf<CountdownEvent>()
+            for (i in 0 until array.length()) {
+                val e = array.getJSONObject(i); val now = System.currentTimeMillis()
+                imported.add(CountdownEvent(UUID.randomUUID().toString(), e.optString("title", "Countdown"), e.optLong("target", now), e.optBoolean("favorite", false), e.optLong("createdAt", now), null, e.optString("category", "General"), e.optString("notes", "")))
+            }
+            AlertDialog.Builder(this).setTitle("Import ${imported.size} countdowns?").setMessage("Choose whether to replace your saved countdowns or merge them in.")
+                .setNegativeButton("Cancel", null).setNeutralButton("Merge") { _, _ -> events.addAll(imported); saveEvents(); renderEvents(); Toast.makeText(this, "Backup merged", Toast.LENGTH_SHORT).show() }
+                .setPositiveButton("Replace") { _, _ -> events.clear(); events.addAll(imported); selectedWidgetId = events.firstOrNull()?.id; saveEvents(); renderEvents(); Toast.makeText(this, "Backup restored", Toast.LENGTH_SHORT).show() }.show()
+        } catch (e: Exception) { Toast.makeText(this, "Could not read backup. Choose a Countdown Clock JSON backup.", Toast.LENGTH_LONG).show() }
     }
 
     private fun quickAddCountdown(label: String, durationMs: Long) {
@@ -904,5 +1014,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val IMAGE_PICK_REQUEST = 7402
+        private const val EXPORT_REQUEST = 7403
+        private const val IMPORT_REQUEST = 7404
     }
 }
