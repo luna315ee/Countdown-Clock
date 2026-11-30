@@ -45,12 +45,10 @@ class CountdownWidget : AppWidgetProvider() {
                 try {
                     val array = JSONArray(saved)
                     if (array.length() == 0) return null
-
                     val selectedId = prefs.getString("selected_widget_id", null)
                     var selected: Pair<String, Long>? = null
                     var first: Pair<String, Long>? = null
                     var firstFavorite: Pair<String, Long>? = null
-
                     for (i in 0 until array.length()) {
                         val item = array.getJSONObject(i)
                         val candidate = Pair(
@@ -61,9 +59,7 @@ class CountdownWidget : AppWidgetProvider() {
                         if (item.optBoolean("favorite", false) && firstFavorite == null) {
                             firstFavorite = candidate
                         }
-                        if (item.optString("id") == selectedId) {
-                            selected = candidate
-                        }
+                        if (item.optString("id") == selectedId) selected = candidate
                     }
                     return selected ?: firstFavorite ?: first
                 } catch (_: Exception) {
@@ -71,7 +67,6 @@ class CountdownWidget : AppWidgetProvider() {
                 }
             }
 
-            // Compatibility with a version 1 install that has not yet been migrated.
             if (prefs.contains("target")) {
                 return Pair(
                     prefs.getString("title", "My Countdown") ?: "My Countdown",
@@ -103,11 +98,17 @@ class CountdownWidget : AppWidgetProvider() {
                 }
             }
 
+            val theme = CountdownThemes.palette(context)
             ids.forEach { id ->
                 val views = RemoteViews(context.packageName, R.layout.countdown_widget)
+                views.setInt(R.id.widgetRoot, "setBackgroundColor", theme.background)
+                views.setTextColor(R.id.widgetTitle, theme.muted)
+                views.setTextColor(R.id.widgetTime, theme.accent)
+                views.setTextColor(R.id.widgetSubtitle, theme.accent)
                 views.setTextViewText(R.id.widgetTitle, title)
                 views.setTextViewText(R.id.widgetTime, display)
                 views.setTextViewText(R.id.widgetSubtitle, "Selected countdown • Tap to open")
+
                 val openApp = Intent(context, MainActivity::class.java)
                 val pendingIntent = PendingIntent.getActivity(
                     context,
