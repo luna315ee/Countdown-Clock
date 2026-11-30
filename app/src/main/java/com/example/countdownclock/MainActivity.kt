@@ -246,7 +246,7 @@ class MainActivity : Activity() {
             setTextColor(palette.muted)
         }
         topRow.addView(countSummary, LinearLayout.LayoutParams(0, -2, 1f))
-        val themeButton = styledButton("Theme: ${CountdownThemes.name(prefs.getString("theme_id", "oneui") ?: "oneui")", palette.card, palette.accent).apply {
+        val themeButton = styledButton("Theme: ${CountdownThemes.name(prefs.getString("theme_id", "oneui") ?: "oneui")}", palette.card, palette.accent).apply {
             setOnClickListener { showThemeChooser() }
         }
         topRow.addView(themeButton, LinearLayout.LayoutParams(-2, dp(40)))
