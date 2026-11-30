@@ -150,8 +150,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadEvents()
+        applySystemBars()
         buildUi()
-        applyTheme()
         renderEvents()
         updateCountdownTexts()
     }
@@ -285,11 +285,17 @@ class MainActivity : Activity() {
         updateControlLabels()
     }
 
-    private fun applyTheme() {
+    private fun applySystemBars() {
         val p = palette
-        root.setBackgroundColor(p.background)
         window.statusBarColor = p.background
         window.navigationBarColor = p.background
+    }
+
+    private fun applyTheme() {
+        val query = if (::searchInput.isInitialized) searchInput.text.toString() else ""
+        applySystemBars()
+        buildUi()
+        if (query.isNotEmpty()) searchInput.setText(query)
         renderEvents()
         CountdownWidget.refresh(this)
     }
