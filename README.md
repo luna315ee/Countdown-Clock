@@ -1,21 +1,33 @@
-# Countdown Clock Android (native starter project)
+# Countdown Clock Android
 
-A small native Android app with a countdown display and a resizable home-screen widget.
+Native Android countdown app with a resizable home-screen widget. It stores one event locally and works offline after installation.
 
-## Build/install
-1. Install Android Studio on a computer.
-2. Open this folder (`CountdownClockAndroid`) in Android Studio.
-3. Let Gradle sync. Ensure Android SDK Platform 35 is installed.
-4. Choose Build > Build APK(s), then install the APK on your Android device.
+## Features
+- Set an event title, date, and time.
+- Live days, hours, minutes, and seconds countdown while the app is open.
+- Resizable home-screen widget showing event name and remaining days, hours, and minutes.
+- Tap the widget to open the app.
+- Saves the event locally on the device.
 
-## Use the widget
-1. Open Countdown Clock and choose event date/time.
-2. Enter an event title and tap Save countdown.
-3. On Android home screen, long-press an empty area > Widgets > Countdown Clock.
-4. Add and resize the widget.
+## Build the APK with GitHub Actions
+The repository includes an automated cloud build workflow.
+
+1. Open the **Actions** tab.
+2. Select **Build Countdown Clock APK**.
+3. Open the latest successful run.
+4. Under **Artifacts**, download **CountdownClock-debug-apk**.
+5. Extract the artifact ZIP to get `app-debug.apk`.
+6. Transfer the APK to your Android device and install it.
+
+No Android Studio, Java, Gradle, Linux, or Android SDK is required on your Chromebook.
+
+## Add the widget
+1. Open Countdown Clock, enter an event title, and choose the date/time.
+2. Tap **Save countdown**.
+3. Long-press an empty area on your Android home screen.
+4. Open **Widgets**, find **Countdown Clock**, and add/resize it.
 
 ## Notes
-- Countdown screen refreshes every second while the app is open.
-- Home widget refreshes about once per minute when Android allows; Doze/battery restrictions may delay refresh.
-- This first version stores one countdown locally and works offline.
-- Widget shows days/hours/minutes (seconds are shown in the app).
+- The app countdown updates every second while the activity is open.
+- Android may delay home-screen widget refreshes to conserve battery; it is scheduled for roughly once per minute while active.
+- This is a debug APK for testing, not a Play Store release-signed package.
