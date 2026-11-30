@@ -1,27 +1,19 @@
-# Countdown Clock Android — Version 4.0
+# Countdown Clock Android — Version 5.0
 
-A native Android countdown app with a One UI-inspired design, multiple events, per-event widget photos, themes, progress, search, and favorites.
+A native Android countdown app with a One UI-inspired layout, multiple countdowns, personal widget photos, quick countdown presets, sharing, themes, progress, search, favorites, and sorting.
 
-## Version 4
-- One UI-inspired layout with larger headings, rounded cards, and clearer actions.
-- One UI light theme selected by default, plus Midnight, AMOLED, Ocean, Sunset, Forest, Light, and custom colors.
-- Add a personal photo to each countdown's home-screen widget.
-- The Android document picker is used for photos; no broad storage permission is requested.
-- Widget photos are cropped to a wide 16:9 card with a dark text-readability overlay.
-- Multiple countdowns, favorites, event search, sorting, progress bars, and event editing.
-- Choose which countdown and matching photo appear on the home-screen widget.
-- Existing V2/V3 event records are retained in the same local app data.
-
-## Use a widget photo
-1. Open a countdown card and tap **Add widget photo**.
-2. Pick a picture from your device.
-3. Tap **Widget** on that countdown to select it.
-4. The home-screen widget displays the event's photo behind the countdown.
+## Version 5 features
+- Refined rounded-button UI and One UI-inspired spacing and colors.
+- Quick-add countdowns: 1 hour, tomorrow, 7 days, and 30 days.
+- Share countdown details using Android's share sheet.
+- One UI light theme default, plus Midnight, AMOLED, Ocean, Sunset, Forest, Light, and custom colors.
+- Per-countdown widget photo, selection, and photo removal.
+- Multiple countdowns, search, favorites, sorting, editing, and progress bars.
+- Existing V4 countdown records remain stored locally.
 
 ## Build
-Open **Actions** → **Build Countdown Clock APK** → latest successful run → download artifact **CountdownClock-v4-debug-apk**. Extract the ZIP to find app-debug.apk.
+GitHub Actions → **Build Countdown Clock APK** → latest run → artifact **CountdownClock-v5-debug-apk**. Extract the ZIP to find app-debug.apk.
 
 ## Notes
-- The widget is scheduled to refresh around once per minute; Android may delay updates to conserve battery.
-- Debug builds can use different signing certificates. If Android won't install V4 over an older debug build, uninstall the old build first; uninstalling can erase local app data.
-- This is a debug APK for testing, not a Play Store release-signed package.
+- Widget updates are scheduled about once per minute; Android may delay them to conserve battery.
+- Debug APKs may use different signing certificates. Replacing older versions may require uninstalling first, which clears local app data.

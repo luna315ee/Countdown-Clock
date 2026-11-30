@@ -218,7 +218,7 @@ class MainActivity : Activity() {
         }
 
         val eyebrow = TextView(this).apply {
-            text = "COUNTDOWN CLOCK  •  VERSION 4"
+            text = "COUNTDOWN CLOCK  •  VERSION 5"
             textSize = 10f
             letterSpacing = 0.12f
             setTextColor(palette.muted)
@@ -246,7 +246,7 @@ class MainActivity : Activity() {
             setTextColor(palette.muted)
         }
         topRow.addView(countSummary, LinearLayout.LayoutParams(0, -2, 1f))
-        val themeButton = styledButton("Theme: ${CountdownThemes.name(prefs.getString("theme_id", "midnight") ?: "midnight")}", palette.card, palette.accent).apply {
+        val themeButton = styledButton("Theme: ${CountdownThemes.name(prefs.getString("theme_id", "oneui") ?: "oneui")", palette.card, palette.accent).apply {
             setOnClickListener { showThemeChooser() }
         }
         topRow.addView(themeButton, LinearLayout.LayoutParams(-2, dp(40)))
@@ -254,6 +254,20 @@ class MainActivity : Activity() {
         val addButton = styledButton("+  Add countdown", palette.accent, contrastText(palette.accent)).apply {
             textSize = 14f
             setOnClickListener { showCreateCountdownDialog() }
+        }
+        val quickLabel = TextView(this).apply {
+            text = "QUICK ADD"
+            textSize = 11f
+            letterSpacing = 0.08f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(palette.muted)
+            setPadding(0, dp(10), 0, dp(8))
+        }
+        val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val presets = listOf(Pair("1 hour", 3_600_000L), Pair("Tomorrow", 86_400_000L), Pair("7 days", 604_800_000L), Pair("30 days", 2_592_000_000L))
+        presets.forEachIndexed { i, preset ->
+            val b = styledButton(preset.first, palette.card, palette.text).apply { textSize = 10f; setOnClickListener { quickAddCountdown(preset.first, preset.second) } }
+            quickRow.addView(b, LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (i < presets.lastIndex) marginEnd = dp(5) })
         }
 
         searchInput = EditText(this).apply {
@@ -304,7 +318,9 @@ class MainActivity : Activity() {
         content.addView(heading)
         content.addView(intro)
         content.addView(topRow)
-        content.addView(addButton, matchWrap().apply { bottomMargin = dp(12) })
+        content.addView(addButton, matchWrap().apply { bottomMargin = dp(8) })
+        content.addView(quickLabel)
+        content.addView(quickRow, matchWrap().apply { bottomMargin = dp(13) })
         content.addView(searchInput, matchWrap())
         content.addView(controls, matchWrap())
         content.addView(eventList, matchWrap())
@@ -558,13 +574,17 @@ class MainActivity : Activity() {
         ).apply {
             setOnClickListener { showPhotoOptions(event) }
         }
+        val shareButton = styledButton("Share", p.card, p.text).apply {
+            setOnClickListener { shareCountdown(event) }
+        }
         val deleteButton = styledButton("Delete", p.card, Color.rgb(203, 74, 88)).apply {
             setOnClickListener { confirmDelete(event) }
         }
 
         actionRow.addView(widgetButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(7) })
         actionRow.addView(editButton, LinearLayout.LayoutParams(0, dp(42), 1f))
-        photoRow.addView(photoButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(7) })
+        photoRow.addView(photoButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
+        photoRow.addView(shareButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
         photoRow.addView(deleteButton, LinearLayout.LayoutParams(0, dp(42), 1f))
 
         card.addView(titleRow)
@@ -580,6 +600,25 @@ class MainActivity : Activity() {
             addView(card, matchWrap())
             setPadding(0, 0, 0, dp(12))
         }
+    }
+
+    private fun quickAddCountdown(label: String, durationMs: Long) {
+        val now = System.currentTimeMillis()
+        val event = CountdownEvent(UUID.randomUUID().toString(), label, now + durationMs, false, now)
+        events.add(event)
+        if (selectedWidgetId == null) selectedWidgetId = event.id
+        saveEvents()
+        renderEvents()
+        Toast.makeText(this, "Quick countdown added", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareCountdown(event: CountdownEvent) {
+        val dateText = SimpleDateFormat("EEE, MMM d, yyyy 'at' h:mm a", Locale.getDefault()).format(Date(event.target))
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, event.title + " — " + dateText + "\\n" + formatRemaining(event.target) + " remaining")
+        }
+        startActivity(Intent.createChooser(intent, "Share countdown"))
     }
 
     private fun showCreateCountdownDialog() {
