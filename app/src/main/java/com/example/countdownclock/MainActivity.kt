@@ -12,11 +12,14 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -32,25 +35,123 @@ private data class CountdownEvent(
     val id: String,
     var title: String,
     var target: Long,
-    var favorite: Boolean
+    var favorite: Boolean,
+    var createdAt: Long
 )
+
+data class CountdownPalette(
+    val background: Int,
+    val card: Int,
+    val border: Int,
+    val accent: Int,
+    val text: Int,
+    val muted: Int
+)
+
+object CountdownThemes {
+    fun palette(context: Context): CountdownPalette {
+        val prefs = context.getSharedPreferences("countdown", Context.MODE_PRIVATE)
+        val id = prefs.getString("theme_id", "midnight") ?: "midnight"
+        if (id == "custom") {
+            val bg = parseColor(prefs.getString("custom_background", "#111322"), Color.rgb(17, 19, 34))
+            val accent = parseColor(prefs.getString("custom_accent", "#A6ABFF"), Color.rgb(166, 171, 255))
+            val light = luminance(bg) > 0.52
+            return CountdownPalette(
+                background = bg,
+                card = blend(bg, if (light) Color.WHITE else Color.WHITE, if (light) 0.72f else 0.10f),
+                border = blend(bg, accent, 0.38f),
+                accent = accent,
+                text = if (light) Color.rgb(25, 29, 43) else Color.WHITE,
+                muted = if (light) Color.rgb(83, 91, 112) else Color.rgb(177, 183, 207)
+            )
+        }
+        return when (id) {
+            "amoled" -> CountdownPalette(
+                Color.rgb(5, 5, 8), Color.rgb(17, 17, 22), Color.rgb(43, 43, 54),
+                Color.rgb(105, 231, 194), Color.WHITE, Color.rgb(166, 177, 184)
+            )
+            "ocean" -> CountdownPalette(
+                Color.rgb(8, 27, 42), Color.rgb(17, 45, 64), Color.rgb(35, 77, 102),
+                Color.rgb(83, 205, 232), Color.WHITE, Color.rgb(166, 194, 207)
+            )
+            "sunset" -> CountdownPalette(
+                Color.rgb(39, 21, 43), Color.rgb(58, 34, 61), Color.rgb(102, 65, 99),
+                Color.rgb(255, 174, 125), Color.WHITE, Color.rgb(207, 177, 203)
+            )
+            "forest" -> CountdownPalette(
+                Color.rgb(15, 34, 24), Color.rgb(30, 54, 39), Color.rgb(62, 96, 69),
+                Color.rgb(153, 220, 155), Color.WHITE, Color.rgb(180, 202, 180)
+            )
+            "light" -> CountdownPalette(
+                Color.rgb(242, 245, 252), Color.WHITE, Color.rgb(215, 222, 236),
+                Color.rgb(78, 91, 205), Color.rgb(27, 34, 53), Color.rgb(91, 101, 123)
+            )
+            else -> CountdownPalette(
+                Color.rgb(17, 19, 34), Color.rgb(27, 30, 50), Color.rgb(54, 59, 91),
+                Color.rgb(166, 171, 255), Color.WHITE, Color.rgb(163, 168, 195)
+            )
+        }
+    }
+
+    fun name(id: String): String = when (id) {
+        "amoled" -> "AMOLED"
+        "ocean" -> "Ocean"
+        "sunset" -> "Sunset"
+        "forest" -> "Forest"
+        "light" -> "Light"
+        "custom" -> "Custom"
+        else -> "Midnight"
+    }
+
+    private fun parseColor(value: String?, fallback: Int): Int =
+        try { Color.parseColor(value ?: "") } catch (_: Exception) { fallback }
+
+    private fun luminance(color: Int): Double {
+        fun channel(v: Int): Double {
+            val x = v / 255.0
+            return if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(Color.red(color)) +
+            0.7152 * channel(Color.green(color)) +
+            0.0722 * channel(Color.blue(color))
+    }
+
+    private fun blend(from: Int, to: Int, amount: Float): Int {
+        val a = amount.coerceIn(0f, 1f)
+        return Color.rgb(
+            (Color.red(from) * (1f - a) + Color.red(to) * a).toInt(),
+            (Color.green(from) * (1f - a) + Color.green(to) * a).toInt(),
+            (Color.blue(from) * (1f - a) + Color.blue(to) * a).toInt()
+        )
+    }
+}
 
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val events = mutableListOf<CountdownEvent>()
     private val timerViews = mutableMapOf<String, TextView>()
+    private val progressViews = mutableMapOf<String, ProgressBar>()
+    private val progressLabels = mutableMapOf<String, TextView>()
     private val prefs by lazy { getSharedPreferences("countdown", Context.MODE_PRIVATE) }
 
     private var selectedWidgetId: String? = null
+    private var favoritesOnly = false
+    private var newestFirst = false
     private lateinit var eventList: LinearLayout
     private lateinit var countSummary: TextView
+    private lateinit var searchInput: EditText
+    private lateinit var filterButton: Button
+    private lateinit var sortButton: Button
+    private lateinit var root: LinearLayout
+
+    private val palette: CountdownPalette
+        get() = CountdownThemes.palette(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(17, 19, 34)
-        window.navigationBarColor = Color.rgb(17, 19, 34)
         loadEvents()
         buildUi()
+        applyTheme()
         renderEvents()
         updateCountdownTexts()
     }
@@ -75,48 +176,95 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(17, 19, 34))
         }
-
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(28), dp(20), dp(28))
+            setPadding(dp(20), dp(26), dp(20), dp(28))
         }
 
         val eyebrow = TextView(this).apply {
-            text = "PERSONAL EVENT TRACKER"
-            textSize = 11f
+            text = "PERSONAL EVENT TRACKER  •  VERSION 3"
+            textSize = 10f
             letterSpacing = 0.12f
-            setTextColor(Color.rgb(151, 157, 197))
+            setTextColor(palette.muted)
         }
         val heading = TextView(this).apply {
             text = "Countdown Clock"
             textSize = 29f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+            setTextColor(palette.text)
             setPadding(0, dp(5), 0, dp(4))
         }
         val intro = TextView(this).apply {
-            text = "Keep every important date in one place."
+            text = "Your dates, your colors, your countdown."
             textSize = 14f
-            setTextColor(Color.rgb(174, 178, 203))
+            setTextColor(palette.muted)
         }
 
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(17), 0, dp(8))
+        }
         countSummary = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Color.rgb(151, 157, 197))
-            setPadding(0, dp(22), 0, dp(10))
+            textSize = 11f
+            setTextColor(palette.muted)
         }
+        topRow.addView(countSummary, LinearLayout.LayoutParams(0, -2, 1f))
+        val themeButton = styledButton("Theme: ${CountdownThemes.name(prefs.getString("theme_id", "midnight") ?: "midnight")}", palette.card, palette.accent).apply {
+            setOnClickListener { showThemeChooser() }
+        }
+        topRow.addView(themeButton, LinearLayout.LayoutParams(-2, dp(40)))
 
-        val addButton = styledButton("+  Add countdown", Color.rgb(91, 98, 225)).apply {
+        val addButton = styledButton("+  Add countdown", palette.accent, contrastText(palette.accent)).apply {
+            textSize = 14f
             setOnClickListener { showCreateCountdownDialog() }
         }
+
+        searchInput = EditText(this).apply {
+            hint = "Search countdowns"
+            textSize = 14f
+            setSingleLine(true)
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = roundedBackground(palette.card, palette.border, 14)
+        }
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderEvents()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        filterButton = styledButton("All events", palette.card, palette.text).apply {
+            setOnClickListener {
+                favoritesOnly = !favoritesOnly
+                updateControlLabels()
+                renderEvents()
+            }
+        }
+        sortButton = styledButton("Sort: Soonest", palette.card, palette.text).apply {
+            setOnClickListener {
+                newestFirst = !newestFirst
+                updateControlLabels()
+                renderEvents()
+            }
+        }
+        controls.addView(filterButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(7) })
+        controls.addView(sortButton, LinearLayout.LayoutParams(0, dp(42), 1f))
 
         eventList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -126,30 +274,56 @@ class MainActivity : Activity() {
         content.addView(eyebrow)
         content.addView(heading)
         content.addView(intro)
-        content.addView(countSummary)
-        content.addView(addButton, matchWrap())
+        content.addView(topRow)
+        content.addView(addButton, matchWrap().apply { bottomMargin = dp(12) })
+        content.addView(searchInput, matchWrap())
+        content.addView(controls, matchWrap())
         content.addView(eventList, matchWrap())
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        updateControlLabels()
+    }
+
+    private fun applyTheme() {
+        val p = palette
+        root.setBackgroundColor(p.background)
+        window.statusBarColor = p.background
+        window.navigationBarColor = p.background
+        renderEvents()
+        CountdownWidget.refresh(this)
+    }
+
+    private fun updateControlLabels() {
+        if (::filterButton.isInitialized) {
+            filterButton.text = if (favoritesOnly) "★ Favorites" else "All events"
+            filterButton.backgroundTintList = ColorStateList.valueOf(palette.card)
+            filterButton.setTextColor(palette.text)
+        }
+        if (::sortButton.isInitialized) {
+            sortButton.text = if (newestFirst) "Sort: Newest" else "Sort: Soonest"
+            sortButton.backgroundTintList = ColorStateList.valueOf(palette.card)
+            sortButton.setTextColor(palette.text)
+        }
     }
 
     private fun loadEvents() {
         selectedWidgetId = prefs.getString("selected_widget_id", null)
         events.clear()
-
         val saved = prefs.getString("events_json", null)
         if (!saved.isNullOrBlank()) {
             try {
                 val array = JSONArray(saved)
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
+                    val now = System.currentTimeMillis()
                     events.add(
                         CountdownEvent(
                             id = item.optString("id", UUID.randomUUID().toString()),
                             title = item.optString("title", "Untitled event"),
-                            target = item.optLong("target", System.currentTimeMillis()),
-                            favorite = item.optBoolean("favorite", false)
+                            target = item.optLong("target", now),
+                            favorite = item.optBoolean("favorite", false),
+                            createdAt = item.optLong("createdAt", now)
                         )
                     )
                 }
@@ -157,13 +331,14 @@ class MainActivity : Activity() {
                 events.clear()
             }
         } else if (prefs.contains("target")) {
-            // Import the single countdown saved by version 1.
+            val now = System.currentTimeMillis()
             events.add(
                 CountdownEvent(
                     id = UUID.randomUUID().toString(),
                     title = prefs.getString("title", "My Countdown") ?: "My Countdown",
-                    target = prefs.getLong("target", System.currentTimeMillis()),
-                    favorite = false
+                    target = prefs.getLong("target", now),
+                    favorite = false,
+                    createdAt = now
                 )
             )
             selectedWidgetId = events.first().id
@@ -180,74 +355,88 @@ class MainActivity : Activity() {
                     .put("title", event.title)
                     .put("target", event.target)
                     .put("favorite", event.favorite)
+                    .put("createdAt", event.createdAt)
             )
         }
-
         if (selectedWidgetId != null && events.none { it.id == selectedWidgetId }) {
             selectedWidgetId = null
         }
-        if (selectedWidgetId == null && events.isNotEmpty()) {
-            selectedWidgetId = events.first().id
-        }
+        if (selectedWidgetId == null && events.isNotEmpty()) selectedWidgetId = events.first().id
 
         prefs.edit()
             .putString("events_json", array.toString())
             .putString("selected_widget_id", selectedWidgetId)
             .apply()
-
         CountdownWidget.refresh(this)
     }
 
+    private fun visibleEvents(): List<CountdownEvent> {
+        val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
+        return events
+            .filter { !favoritesOnly || it.favorite }
+            .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }
+            .sortedWith(
+                if (newestFirst) {
+                    compareByDescending<CountdownEvent> { it.favorite }
+                        .thenByDescending { it.createdAt }
+                } else {
+                    compareByDescending<CountdownEvent> { it.favorite }
+                        .thenBy { it.target }
+                }
+            )
+    }
+
     private fun renderEvents() {
+        if (!::eventList.isInitialized) return
         eventList.removeAllViews()
         timerViews.clear()
+        progressViews.clear()
+        progressLabels.clear()
 
-        val sorted = events.sortedWith(
-            compareByDescending<CountdownEvent> { it.favorite }.thenBy { it.target }
-        )
+        val shown = visibleEvents()
+        val favorites = events.count { it.favorite }
+        countSummary.text = "${events.size} SAVED  •  $favorites FAVORITES"
 
-        countSummary.text = when (events.size) {
-            0 -> "NO COUNTDOWNS YET"
-            1 -> "1 SAVED COUNTDOWN"
-            else -> "${events.size} SAVED COUNTDOWNS"
-        }
-
-        if (sorted.isEmpty()) {
+        if (shown.isEmpty()) {
+            val emptyText = when {
+                events.isEmpty() -> "Nothing on the calendar yet. Add a countdown to get started."
+                favoritesOnly && searchInput.text.isNotBlank() -> "No favorite countdowns match that search."
+                favoritesOnly -> "No favorites yet. Tap the star on an event to save it here."
+                else -> "No countdowns match that search."
+            }
             val empty = TextView(this).apply {
-                text = "Nothing on the calendar yet. Add a countdown to get started."
-                textSize = 15f
-                setTextColor(Color.rgb(174, 178, 203))
+                text = emptyText
+                textSize = 14f
+                setTextColor(palette.muted)
                 gravity = Gravity.CENTER
                 setPadding(dp(22), dp(28), dp(22), dp(28))
-                background = roundedBackground(Color.rgb(29, 32, 52), Color.rgb(48, 52, 79))
+                background = roundedBackground(palette.card, palette.border, 17)
             }
             eventList.addView(empty, matchWrap())
             return
         }
 
-        sorted.forEach { event ->
-            eventList.addView(createEventCard(event), matchWrap())
-        }
+        shown.forEach { event -> eventList.addView(createEventCard(event), matchWrap()) }
         updateCountdownTexts()
     }
 
     private fun createEventCard(event: CountdownEvent): View {
+        val p = palette
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(15), dp(16), dp(14))
-            background = roundedBackground(Color.rgb(27, 30, 50), Color.rgb(54, 59, 91))
+            background = roundedBackground(p.card, p.border, 17)
         }
 
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-
         val title = TextView(this).apply {
             text = event.title
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+            setTextColor(p.text)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -257,7 +446,7 @@ class MainActivity : Activity() {
             text = if (event.favorite) "★" else "☆"
             textSize = 25f
             gravity = Gravity.CENTER
-            setTextColor(if (event.favorite) Color.rgb(255, 211, 93) else Color.rgb(172, 177, 205))
+            setTextColor(if (event.favorite) Color.rgb(255, 195, 75) else p.muted)
             contentDescription = if (event.favorite) "Remove favorite" else "Add favorite"
             setPadding(dp(10), 0, dp(2), 0)
             setOnClickListener {
@@ -269,10 +458,10 @@ class MainActivity : Activity() {
         titleRow.addView(favoriteButton)
 
         val timer = TextView(this).apply {
-            textSize = 25f
+            textSize = 23f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.rgb(166, 171, 255))
-            setPadding(0, dp(13), 0, dp(4))
+            setTextColor(p.accent)
+            setPadding(0, dp(12), 0, dp(4))
         }
         timerViews[event.id] = timer
 
@@ -280,18 +469,35 @@ class MainActivity : Activity() {
             text = SimpleDateFormat("EEE, MMM d, yyyy  •  h:mm a", Locale.getDefault())
                 .format(Date(event.target))
             textSize = 12f
-            setTextColor(Color.rgb(163, 168, 195))
-            setPadding(0, 0, 0, dp(10))
+            setTextColor(p.muted)
+            setPadding(0, 0, 0, dp(7))
         }
+
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = progressPercent(event)
+            progressTintList = ColorStateList.valueOf(p.accent)
+            progressBackgroundTintList = ColorStateList.valueOf(p.border)
+            minHeight = dp(6)
+            maxHeight = dp(6)
+        }
+        progressViews[event.id] = progress
+
+        val progressLabel = TextView(this).apply {
+            textSize = 10f
+            setTextColor(p.muted)
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        progressLabels[event.id] = progressLabel
 
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-
         val widgetButton = styledButton(
-            if (event.id == selectedWidgetId) "On widget ✓" else "Show on widget",
-            if (event.id == selectedWidgetId) Color.rgb(52, 116, 105) else Color.rgb(65, 71, 107)
+            if (event.id == selectedWidgetId) "Widget ✓" else "Widget",
+            if (event.id == selectedWidgetId) p.accent else p.card,
+            if (event.id == selectedWidgetId) contrastText(p.accent) else p.text
         ).apply {
             setOnClickListener {
                 selectedWidgetId = event.id
@@ -300,50 +506,38 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Widget now shows ${event.title}", Toast.LENGTH_SHORT).show()
             }
         }
-
-        val editButton = styledButton("Edit date", Color.rgb(65, 71, 107)).apply {
-            setOnClickListener {
-                showDateTimePicker(event.target) { selected ->
-                    event.target = selected
-                    saveEvents()
-                    renderEvents()
-                }
-            }
+        val editButton = styledButton("Edit", p.card, p.text).apply {
+            setOnClickListener { showEditCountdownDialog(event) }
         }
-
-        val deleteButton = styledButton("Delete", Color.rgb(116, 61, 76)).apply {
+        val deleteButton = styledButton("Delete", p.card, Color.rgb(220, 112, 128)).apply {
             setOnClickListener { confirmDelete(event) }
         }
 
-        val actionParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-            marginEnd = dp(5)
-        }
-        actionRow.addView(widgetButton, actionParams)
-        actionRow.addView(editButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-            marginEnd = dp(5)
-        })
+        actionRow.addView(widgetButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
+        actionRow.addView(editButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
         actionRow.addView(deleteButton, LinearLayout.LayoutParams(0, dp(42), 1f))
 
         card.addView(titleRow)
         card.addView(timer)
         card.addView(date)
+        card.addView(progress, LinearLayout.LayoutParams(-1, dp(6)))
+        card.addView(progressLabel)
         card.addView(actionRow)
 
-        val cardParams = LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(12)
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(card, matchWrap())
+            setPadding(0, 0, 0, dp(12))
         }
-        return card
     }
 
     private fun showCreateCountdownDialog() {
         val input = EditText(this).apply {
             hint = "Event name"
             setSingleLine(true)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
         }
-
         val dialog = AlertDialog.Builder(this)
             .setTitle("New countdown")
             .setMessage("Give your event a name.")
@@ -351,25 +545,49 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Choose date", null)
             .create()
-
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val name = input.text.toString().trim().ifBlank { "Untitled event" }
                 dialog.dismiss()
-                val initial = System.currentTimeMillis() + 86_400_000L
-                showDateTimePicker(initial) { selected ->
+                val now = System.currentTimeMillis()
+                showDateTimePicker(now + 86_400_000L) { selected ->
                     events.add(
-                        CountdownEvent(
-                            id = UUID.randomUUID().toString(),
-                            title = name,
-                            target = selected,
-                            favorite = false
-                        )
+                        CountdownEvent(UUID.randomUUID().toString(), name, selected, false, now)
                     )
                     if (selectedWidgetId == null) selectedWidgetId = events.last().id
                     saveEvents()
                     renderEvents()
                     Toast.makeText(this, "Countdown added", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showEditCountdownDialog(event: CountdownEvent) {
+        val input = EditText(this).apply {
+            setText(event.title)
+            setSingleLine(true)
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Edit countdown")
+            .setMessage("Change the event name, then choose its date and time.")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Choose date and time", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val newTitle = input.text.toString().trim().ifBlank { "Untitled event" }
+                dialog.dismiss()
+                showDateTimePicker(event.target) { selected ->
+                    event.title = newTitle
+                    event.target = selected
+                    saveEvents()
+                    renderEvents()
+                    Toast.makeText(this, "Countdown updated", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -422,47 +640,138 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showThemeChooser() {
+        val options = arrayOf(
+            "Midnight", "AMOLED", "Ocean", "Sunset", "Forest", "Light", "Custom colors…"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Choose your theme")
+            .setItems(options) { _, which ->
+                val ids = arrayOf("midnight", "amoled", "ocean", "sunset", "forest", "light")
+                if (which < ids.size) {
+                    prefs.edit().putString("theme_id", ids[which]).apply()
+                    applyTheme()
+                    updateControlLabels()
+                } else {
+                    showCustomColorsDialog()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showCustomColorsDialog() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), dp(4))
+        }
+        val accentInput = EditText(this).apply {
+            hint = "Accent color, e.g. #8B7CFF"
+            setSingleLine(true)
+            setText(prefs.getString("custom_accent", "#A6ABFF"))
+            setTextColor(palette.text)
+        }
+        val backgroundInput = EditText(this).apply {
+            hint = "Background color, e.g. #111322"
+            setSingleLine(true)
+            setText(prefs.getString("custom_background", "#111322"))
+            setTextColor(palette.text)
+        }
+        panel.addView(TextView(this).apply {
+            text = "Accent color (hex)"
+            setTextColor(palette.text)
+            textSize = 12f
+        })
+        panel.addView(accentInput)
+        panel.addView(TextView(this).apply {
+            text = "Background color (hex)"
+            setTextColor(palette.text)
+            textSize = 12f
+            setPadding(0, dp(8), 0, 0)
+        })
+        panel.addView(backgroundInput)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Make your own theme")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    val accent = Color.parseColor(accentInput.text.toString().trim())
+                    val background = Color.parseColor(backgroundInput.text.toString().trim())
+                    prefs.edit()
+                        .putString("theme_id", "custom")
+                        .putString("custom_accent", String.format("#%06X", 0xFFFFFF and accent))
+                        .putString("custom_background", String.format("#%06X", 0xFFFFFF and background))
+                        .apply()
+                    dialog.dismiss()
+                    applyTheme()
+                    updateControlLabels()
+                    Toast.makeText(this, "Custom theme applied", Toast.LENGTH_SHORT).show()
+                } catch (_: IllegalArgumentException) {
+                    Toast.makeText(this, "Enter valid hex colors such as #8B7CFF", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun updateCountdownTexts() {
+        val now = System.currentTimeMillis()
         events.forEach { event ->
-            timerViews[event.id]?.text = formatRemaining(event.target)
+            timerViews[event.id]?.text = formatRemaining(event.target, now)
+            progressViews[event.id]?.progress = progressPercent(event, now)
+            progressLabels[event.id]?.text = "TIME ELAPSED  •  ${progressPercent(event, now)}%"
         }
     }
 
-    private fun formatRemaining(target: Long): String {
-        val difference = target - System.currentTimeMillis()
+    private fun progressPercent(event: CountdownEvent, now: Long = System.currentTimeMillis()): Int {
+        val total = event.target - event.createdAt
+        if (total <= 0L || now >= event.target) return 100
+        if (now <= event.createdAt) return 0
+        return (((now - event.createdAt).toDouble() / total.toDouble()) * 100.0)
+            .toInt().coerceIn(0, 100)
+    }
+
+    private fun formatRemaining(target: Long, now: Long = System.currentTimeMillis()): String {
+        val difference = target - now
         if (difference <= 0) return "TIME IS UP!"
         val days = difference / 86_400_000
         val hours = (difference / 3_600_000) % 24
         val minutes = (difference / 60_000) % 60
         val seconds = (difference / 1_000) % 60
-        return String.format(
-            Locale.getDefault(),
-            "%d days  %02d:%02d:%02d",
-            days, hours, minutes, seconds
-        )
+        return String.format(Locale.getDefault(), "%d days  %02d:%02d:%02d", days, hours, minutes, seconds)
     }
 
-    private fun styledButton(label: String, color: Int): Button {
+    private fun styledButton(label: String, fill: Int, foreground: Int): Button {
         return Button(this).apply {
             text = label
             isAllCaps = false
             textSize = 11f
-            setTextColor(Color.WHITE)
-            backgroundTintList = ColorStateList.valueOf(color)
+            setTextColor(foreground)
+            backgroundTintList = ColorStateList.valueOf(fill)
             minWidth = 0
             minimumWidth = 0
-            minHeight = dp(42)
-            minimumHeight = dp(42)
+            minHeight = dp(40)
+            minimumHeight = dp(40)
             setPadding(dp(4), 0, dp(4), 0)
         }
     }
 
-    private fun roundedBackground(fill: Int, stroke: Int): GradientDrawable {
+    private fun roundedBackground(fill: Int, stroke: Int, radius: Int = 17): GradientDrawable {
         return GradientDrawable().apply {
             setColor(fill)
-            cornerRadius = dp(17).toFloat()
+            cornerRadius = dp(radius).toFloat()
             setStroke(dp(1), stroke)
         }
+    }
+
+    private fun contrastText(color: Int): Int {
+        val brightness = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
+        return if (brightness > 150) Color.rgb(22, 25, 40) else Color.WHITE
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
