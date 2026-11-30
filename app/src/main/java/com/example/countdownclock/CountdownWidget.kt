@@ -33,7 +33,7 @@ class CountdownWidget : AppWidgetProvider() {
 
     companion object {
         private const val ACTION_TICK = "com.example.countdownclock.WIDGET_TICK"
-        private data class WidgetEvent(val title: String, val target: Long, val imageUri: String?)
+        private data class WidgetEvent(val title: String, val target: Long, val createdAt: Long, val imageUri: String?)
 
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -59,6 +59,7 @@ class CountdownWidget : AppWidgetProvider() {
                         val candidate = WidgetEvent(
                             item.optString("title", "Untitled event"),
                             item.optLong("target", System.currentTimeMillis()),
+                            item.optLong("createdAt", System.currentTimeMillis()),
                             uri
                         )
                         if (first == null) first = candidate
@@ -74,6 +75,7 @@ class CountdownWidget : AppWidgetProvider() {
                 return WidgetEvent(
                     prefs.getString("title", "My Countdown") ?: "My Countdown",
                     prefs.getLong("target", System.currentTimeMillis()),
+                    prefs.getLong("createdAt", System.currentTimeMillis()),
                     null
                 )
             }
@@ -153,10 +155,17 @@ class CountdownWidget : AppWidgetProvider() {
                 }
                 views.setTextViewText(R.id.widgetTitle, selected?.title ?: "Countdown Clock")
                 views.setTextViewText(R.id.widgetTime, remaining)
-                views.setTextViewText(
-                    R.id.widgetSubtitle,
-                    if (bitmap != null) "Your photo  •  tap to open" else "Tap to open Countdown Clock"
-                )
+                val now = System.currentTimeMillis()
+                val elapsedPercent = if (selected == null) 0 else {
+                    val span = selected.target - selected.createdAt
+                    if (span <= 0L) 100 else (((now - selected.createdAt).toDouble() / span) * 100).toInt().coerceIn(0, 100)
+                }
+                views.setProgressBar(R.id.widgetProgress, 100, elapsedPercent, false)
+                views.setTextViewText(R.id.widgetProgressLabel, if (selected == null) "No countdown selected" else "TIME ELAPSED  •  $elapsedPercent%")
+                views.setTextViewText(R.id.widgetSubtitle, selected?.let {
+                    val date = java.text.SimpleDateFormat("EEE, MMM d • h:mm a", Locale.getDefault()).format(java.util.Date(it.target))
+                    if (bitmap != null) "PHOTO  •  $date" else date
+                } ?: "Tap to open Countdown Clock")
                 val openApp = Intent(context, MainActivity::class.java)
                 val pendingIntent = PendingIntent.getActivity(
                     context, id, openApp,
