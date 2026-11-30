@@ -616,7 +616,7 @@ class MainActivity : Activity() {
         val dateText = SimpleDateFormat("EEE, MMM d, yyyy 'at' h:mm a", Locale.getDefault()).format(Date(event.target))
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, event.title + " — " + dateText + "\\n" + formatRemaining(event.target) + " remaining")
+            putExtra(Intent.EXTRA_TEXT, event.title + " — " + dateText + "\n" + formatRemaining(event.target) + " remaining")
         }
         startActivity(Intent.createChooser(intent, "Share countdown"))
     }
