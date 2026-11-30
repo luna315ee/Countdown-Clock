@@ -1,42 +1,63 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:gravity="center"
-    android:padding="14dp"
-    android:background="#171827">
+    android:background="#F3F5FA">
 
-    <TextView
-        android:id="@+id/widgetTitle"
+    <ImageView
+        android:id="@+id/widgetBackgroundImage"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="COUNTDOWN"
-        android:textColor="#A7A9C6"
-        android:textSize="12sp"
-        android:gravity="center"
-        android:maxLines="1"
-        android:ellipsize="end" />
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:contentDescription="Custom countdown widget photo"
+        android:visibility="gone" />
 
-    <TextView
-        android:id="@+id/widgetTime"
+    <View
+        android:id="@+id/widgetOverlay"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="00d 00h 00m"
-        android:textColor="#FFFFFF"
-        android:textSize="23sp"
-        android:textStyle="bold"
-        android:gravity="center"
-        android:maxLines="1"
-        android:paddingTop="5dp"
-        android:paddingBottom="5dp" />
+        android:layout_height="match_parent"
+        android:background="#00000000" />
 
-    <TextView
-        android:id="@+id/widgetSubtitle"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Selected countdown • Tap to open"
-        android:textColor="#7F86FF"
-        android:textSize="11sp"
-        android:gravity="center" />
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:gravity="center_vertical"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:id="@+id/widgetTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Countdown Clock"
+            android:textColor="#687185"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/widgetTime"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="00d 00h 00m"
+            android:textColor="#4568E8"
+            android:textSize="25sp"
+            android:textStyle="bold"
+            android:paddingTop="5dp"
+            android:paddingBottom="4dp"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/widgetSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Tap to open Countdown Clock"
+            android:textColor="#4568E8"
+            android:textSize="11sp"
+            android:maxLines="1" />
+    </LinearLayout>
+</FrameLayout>

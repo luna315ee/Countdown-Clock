@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -36,7 +37,8 @@ private data class CountdownEvent(
     var title: String,
     var target: Long,
     var favorite: Boolean,
-    var createdAt: Long
+    var createdAt: Long,
+    var imageUri: String? = null
 )
 
 data class CountdownPalette(
@@ -51,7 +53,7 @@ data class CountdownPalette(
 object CountdownThemes {
     fun palette(context: Context): CountdownPalette {
         val prefs = context.getSharedPreferences("countdown", Context.MODE_PRIVATE)
-        val id = prefs.getString("theme_id", "midnight") ?: "midnight"
+        val id = prefs.getString("theme_id", "oneui") ?: "oneui"
         if (id == "custom") {
             val bg = parseColor(prefs.getString("custom_background", "#111322"), Color.rgb(17, 19, 34))
             val accent = parseColor(prefs.getString("custom_accent", "#A6ABFF"), Color.rgb(166, 171, 255))
@@ -66,6 +68,10 @@ object CountdownThemes {
             )
         }
         return when (id) {
+            "oneui" -> CountdownPalette(
+                Color.rgb(243, 245, 250), Color.WHITE, Color.rgb(229, 233, 241),
+                Color.rgb(69, 104, 232), Color.rgb(24, 29, 42), Color.rgb(103, 112, 129)
+            )
             "amoled" -> CountdownPalette(
                 Color.rgb(5, 5, 8), Color.rgb(17, 17, 22), Color.rgb(43, 43, 54),
                 Color.rgb(105, 231, 194), Color.WHITE, Color.rgb(166, 177, 184)
@@ -94,6 +100,7 @@ object CountdownThemes {
     }
 
     fun name(id: String): String = when (id) {
+        "oneui" -> "One UI"
         "amoled" -> "AMOLED"
         "ocean" -> "Ocean"
         "sunset" -> "Sunset"
@@ -137,6 +144,7 @@ class MainActivity : Activity() {
     private var selectedWidgetId: String? = null
     private var favoritesOnly = false
     private var newestFirst = false
+    private var pendingPhotoEventId: String? = null
     private lateinit var eventList: LinearLayout
     private lateinit var countSummary: TextView
     private lateinit var searchInput: EditText
@@ -168,6 +176,27 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == IMAGE_PICK_REQUEST && resultCode == RESULT_OK) {
+            val uri = data?.data
+            val event = events.firstOrNull { it.id == pendingPhotoEventId }
+            if (uri != null && event != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {
+                    // Some photo providers grant temporary access only.
+                }
+                event.imageUri = uri.toString()
+                saveEvents()
+                renderEvents()
+                Toast.makeText(this, "Widget photo updated", Toast.LENGTH_SHORT).show()
+            }
+        }
+        pendingPhotoEventId = null
+    }
+
     private val tickRunnable = object : Runnable {
         override fun run() {
             updateCountdownTexts()
@@ -185,24 +214,24 @@ class MainActivity : Activity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(26), dp(20), dp(28))
+            setPadding(dp(20), dp(22), dp(20), dp(28))
         }
 
         val eyebrow = TextView(this).apply {
-            text = "PERSONAL EVENT TRACKER  •  VERSION 3"
+            text = "COUNTDOWN CLOCK  •  VERSION 4"
             textSize = 10f
             letterSpacing = 0.12f
             setTextColor(palette.muted)
         }
         val heading = TextView(this).apply {
-            text = "Countdown Clock"
-            textSize = 29f
+            text = "Countdowns"
+            textSize = 32f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(palette.text)
             setPadding(0, dp(5), 0, dp(4))
         }
         val intro = TextView(this).apply {
-            text = "Your dates, your colors, your countdown."
+            text = "Your important dates, all in one place."
             textSize = 14f
             setTextColor(palette.muted)
         }
@@ -329,7 +358,8 @@ class MainActivity : Activity() {
                             title = item.optString("title", "Untitled event"),
                             target = item.optLong("target", now),
                             favorite = item.optBoolean("favorite", false),
-                            createdAt = item.optLong("createdAt", now)
+                            createdAt = item.optLong("createdAt", now),
+                            imageUri = item.optString("imageUri", "").takeIf { it.isNotBlank() && it != "null" }
                         )
                     )
                 }
@@ -362,6 +392,7 @@ class MainActivity : Activity() {
                     .put("target", event.target)
                     .put("favorite", event.favorite)
                     .put("createdAt", event.createdAt)
+                    .put("imageUri", event.imageUri ?: JSONObject.NULL)
             )
         }
         if (selectedWidgetId != null && events.none { it.id == selectedWidgetId }) {
@@ -431,7 +462,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(15), dp(16), dp(14))
-            background = roundedBackground(p.card, p.border, 17)
+            background = roundedBackground(p.card, p.border, 21)
         }
 
         val titleRow = LinearLayout(this).apply {
@@ -500,6 +531,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val photoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, 0)
+        }
         val widgetButton = styledButton(
             if (event.id == selectedWidgetId) "Widget ✓" else "Widget",
             if (event.id == selectedWidgetId) p.accent else p.card,
@@ -515,13 +551,21 @@ class MainActivity : Activity() {
         val editButton = styledButton("Edit", p.card, p.text).apply {
             setOnClickListener { showEditCountdownDialog(event) }
         }
-        val deleteButton = styledButton("Delete", p.card, Color.rgb(220, 112, 128)).apply {
+        val photoButton = styledButton(
+            if (event.imageUri == null) "Add widget photo" else "Change photo ✓",
+            p.card,
+            p.text
+        ).apply {
+            setOnClickListener { showPhotoOptions(event) }
+        }
+        val deleteButton = styledButton("Delete", p.card, Color.rgb(203, 74, 88)).apply {
             setOnClickListener { confirmDelete(event) }
         }
 
-        actionRow.addView(widgetButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
-        actionRow.addView(editButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
-        actionRow.addView(deleteButton, LinearLayout.LayoutParams(0, dp(42), 1f))
+        actionRow.addView(widgetButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(7) })
+        actionRow.addView(editButton, LinearLayout.LayoutParams(0, dp(42), 1f))
+        photoRow.addView(photoButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(7) })
+        photoRow.addView(deleteButton, LinearLayout.LayoutParams(0, dp(42), 1f))
 
         card.addView(titleRow)
         card.addView(timer)
@@ -529,6 +573,7 @@ class MainActivity : Activity() {
         card.addView(progress, LinearLayout.LayoutParams(-1, dp(6)))
         card.addView(progressLabel)
         card.addView(actionRow)
+        card.addView(photoRow)
 
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -631,6 +676,38 @@ class MainActivity : Activity() {
         ).show()
     }
 
+    private fun showPhotoOptions(event: CountdownEvent) {
+        val options = if (event.imageUri == null) arrayOf("Choose photo") else arrayOf("Change photo", "Remove photo")
+        AlertDialog.Builder(this)
+            .setTitle("Widget photo")
+            .setItems(options) { _, which ->
+                if (event.imageUri != null && which == 1) {
+                    try {
+                        contentResolver.releasePersistableUriPermission(
+                            android.net.Uri.parse(event.imageUri),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {}
+                    event.imageUri = null
+                    saveEvents()
+                    renderEvents()
+                } else {
+                    pendingPhotoEventId = event.id
+                    val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    try {
+                        startActivityForResult(picker, IMAGE_PICK_REQUEST)
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "No photo picker is available on this device", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .show()
+    }
+
     private fun confirmDelete(event: CountdownEvent) {
         AlertDialog.Builder(this)
             .setTitle("Delete countdown?")
@@ -648,12 +725,12 @@ class MainActivity : Activity() {
 
     private fun showThemeChooser() {
         val options = arrayOf(
-            "Midnight", "AMOLED", "Ocean", "Sunset", "Forest", "Light", "Custom colors…"
+            "One UI", "Midnight", "AMOLED", "Ocean", "Sunset", "Forest", "Light", "Custom colors…"
         )
         AlertDialog.Builder(this)
             .setTitle("Choose your theme")
             .setItems(options) { _, which ->
-                val ids = arrayOf("midnight", "amoled", "ocean", "sunset", "forest", "light")
+                val ids = arrayOf("oneui", "midnight", "amoled", "ocean", "sunset", "forest", "light")
                 if (which < ids.size) {
                     prefs.edit().putString("theme_id", ids[which]).apply()
                     applyTheme()
@@ -761,9 +838,10 @@ class MainActivity : Activity() {
             backgroundTintList = ColorStateList.valueOf(fill)
             minWidth = 0
             minimumWidth = 0
-            minHeight = dp(40)
-            minimumHeight = dp(40)
-            setPadding(dp(4), 0, dp(4), 0)
+            minHeight = dp(42)
+            minimumHeight = dp(42)
+            setPadding(dp(5), 0, dp(5), 0)
+            background = roundedBackground(fill, fill, 24)
         }
     }
 
@@ -784,4 +862,8 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val IMAGE_PICK_REQUEST = 7402
+    }
 }

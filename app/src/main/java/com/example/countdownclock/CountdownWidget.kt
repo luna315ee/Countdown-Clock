@@ -7,6 +7,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
 import java.util.Locale
@@ -29,6 +33,7 @@ class CountdownWidget : AppWidgetProvider() {
 
     companion object {
         private const val ACTION_TICK = "com.example.countdownclock.WIDGET_TICK"
+        private data class WidgetEvent(val title: String, val target: Long, val imageUri: String?)
 
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -37,28 +42,27 @@ class CountdownWidget : AppWidgetProvider() {
             scheduleMinuteRefresh(context)
         }
 
-        private fun selectedCountdown(context: Context): Pair<String, Long>? {
+        private fun selectedCountdown(context: Context): WidgetEvent? {
             val prefs = context.getSharedPreferences("countdown", Context.MODE_PRIVATE)
             val saved = prefs.getString("events_json", null)
-
             if (!saved.isNullOrBlank()) {
                 try {
                     val array = JSONArray(saved)
                     if (array.length() == 0) return null
                     val selectedId = prefs.getString("selected_widget_id", null)
-                    var selected: Pair<String, Long>? = null
-                    var first: Pair<String, Long>? = null
-                    var firstFavorite: Pair<String, Long>? = null
+                    var selected: WidgetEvent? = null
+                    var first: WidgetEvent? = null
+                    var firstFavorite: WidgetEvent? = null
                     for (i in 0 until array.length()) {
                         val item = array.getJSONObject(i)
-                        val candidate = Pair(
+                        val uri = item.optString("imageUri", "").takeIf { it.isNotBlank() && it != "null" }
+                        val candidate = WidgetEvent(
                             item.optString("title", "Untitled event"),
-                            item.optLong("target", System.currentTimeMillis())
+                            item.optLong("target", System.currentTimeMillis()),
+                            uri
                         )
                         if (first == null) first = candidate
-                        if (item.optBoolean("favorite", false) && firstFavorite == null) {
-                            firstFavorite = candidate
-                        }
+                        if (item.optBoolean("favorite", false) && firstFavorite == null) firstFavorite = candidate
                         if (item.optString("id") == selectedId) selected = candidate
                     }
                     return selected ?: firstFavorite ?: first
@@ -66,54 +70,96 @@ class CountdownWidget : AppWidgetProvider() {
                     return null
                 }
             }
-
             if (prefs.contains("target")) {
-                return Pair(
+                return WidgetEvent(
                     prefs.getString("title", "My Countdown") ?: "My Countdown",
-                    prefs.getLong("target", System.currentTimeMillis())
+                    prefs.getLong("target", System.currentTimeMillis()),
+                    null
                 )
             }
             return null
         }
 
-        private fun updateWidgets(
-            context: Context,
-            manager: AppWidgetManager,
-            ids: IntArray
-        ) {
-            val selected = selectedCountdown(context)
-            val title = selected?.first ?: "No countdown selected"
-            val target = selected?.second ?: 0L
-            val display = if (selected == null) {
-                "Open the app to add one"
-            } else {
-                val difference = target - System.currentTimeMillis()
-                if (difference <= 0) {
-                    "TIME IS UP!"
+        private fun loadWidgetBitmap(context: Context, uriString: String?): Bitmap? {
+            if (uriString.isNullOrBlank()) return null
+            return try {
+                val uri = Uri.parse(uriString)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+                var sample = 1
+                while (bounds.outWidth / sample > 900 || bounds.outHeight / sample > 900) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                val source = context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                } ?: return null
+
+                val ratio = 16.0 / 9.0
+                val sourceRatio = source.width.toDouble() / source.height.toDouble()
+                val cropWidth: Int
+                val cropHeight: Int
+                if (sourceRatio > ratio) {
+                    cropHeight = source.height
+                    cropWidth = (source.height * ratio).toInt().coerceAtMost(source.width)
                 } else {
-                    val days = difference / 86_400_000
-                    val hours = (difference / 3_600_000) % 24
-                    val minutes = (difference / 60_000) % 60
+                    cropWidth = source.width
+                    cropHeight = (source.width / ratio).toInt().coerceAtMost(source.height)
+                }
+                val left = (source.width - cropWidth) / 2
+                val top = (source.height - cropHeight) / 2
+                val cropped = Bitmap.createBitmap(source, left, top, cropWidth, cropHeight)
+                val output = Bitmap.createScaledBitmap(cropped, 400, 225, true)
+                if (cropped !== source && cropped !== output) cropped.recycle()
+                if (source !== output && source !== cropped) source.recycle()
+                output
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun updateWidgets(context: Context, manager: AppWidgetManager, ids: IntArray) {
+            val selected = selectedCountdown(context)
+            val palette = CountdownThemes.palette(context)
+            val remaining = if (selected == null) {
+                "Add an event in the app"
+            } else {
+                val diff = selected.target - System.currentTimeMillis()
+                if (diff <= 0) "TIME IS UP!" else {
+                    val days = diff / 86_400_000
+                    val hours = (diff / 3_600_000) % 24
+                    val minutes = (diff / 60_000) % 60
                     String.format(Locale.getDefault(), "%dd  %02dh  %02dm", days, hours, minutes)
                 }
             }
-
-            val theme = CountdownThemes.palette(context)
+            val bitmap = loadWidgetBitmap(context, selected?.imageUri)
             ids.forEach { id ->
                 val views = RemoteViews(context.packageName, R.layout.countdown_widget)
-                views.setInt(R.id.widgetRoot, "setBackgroundColor", theme.background)
-                views.setTextColor(R.id.widgetTitle, theme.muted)
-                views.setTextColor(R.id.widgetTime, theme.accent)
-                views.setTextColor(R.id.widgetSubtitle, theme.accent)
-                views.setTextViewText(R.id.widgetTitle, title)
-                views.setTextViewText(R.id.widgetTime, display)
-                views.setTextViewText(R.id.widgetSubtitle, "Selected countdown • Tap to open")
-
+                views.setInt(R.id.widgetRoot, "setBackgroundColor", palette.background)
+                views.setViewVisibility(R.id.widgetBackgroundImage, if (bitmap == null) View.GONE else View.VISIBLE)
+                if (bitmap != null) {
+                    views.setImageViewBitmap(R.id.widgetBackgroundImage, bitmap)
+                    views.setInt(R.id.widgetOverlay, "setBackgroundColor", 0x78000000)
+                    views.setTextColor(R.id.widgetTitle, android.graphics.Color.WHITE)
+                    views.setTextColor(R.id.widgetTime, android.graphics.Color.WHITE)
+                    views.setTextColor(R.id.widgetSubtitle, android.graphics.Color.WHITE)
+                } else {
+                    views.setInt(R.id.widgetOverlay, "setBackgroundColor", 0x00000000)
+                    views.setTextColor(R.id.widgetTitle, palette.muted)
+                    views.setTextColor(R.id.widgetTime, palette.accent)
+                    views.setTextColor(R.id.widgetSubtitle, palette.accent)
+                }
+                views.setTextViewText(R.id.widgetTitle, selected?.title ?: "Countdown Clock")
+                views.setTextViewText(R.id.widgetTime, remaining)
+                views.setTextViewText(
+                    R.id.widgetSubtitle,
+                    if (bitmap != null) "Your photo  •  tap to open" else "Tap to open Countdown Clock"
+                )
                 val openApp = Intent(context, MainActivity::class.java)
                 val pendingIntent = PendingIntent.getActivity(
-                    context,
-                    id,
-                    openApp,
+                    context, id, openApp,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 views.setOnClickPendingIntent(R.id.widgetRoot, pendingIntent)
@@ -125,9 +171,7 @@ class CountdownWidget : AppWidgetProvider() {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, CountdownWidget::class.java).setAction(ACTION_TICK)
             val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                51,
-                intent,
+                context, 51, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             alarmManager.setAndAllowWhileIdle(
