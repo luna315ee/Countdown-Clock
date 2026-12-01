@@ -722,7 +722,7 @@ class MainActivity : Activity() {
     }
 
     private fun duplicateEvent(event: CountdownEvent) {
-        val copy = CountdownEvent(UUID.randomUUID().toString(), "${event.title} (copy)", event.target, false, System.currentTimeMillis(), event.imageUri, event.category, event.notes)
+        val copy = CountdownEvent(UUID.randomUUID().toString(), "${event.title} (copy)", event.target, false, System.currentTimeMillis(), null, event.category, event.notes)
         events.add(copy); if (selectedWidgetId == null) selectedWidgetId = copy.id
         saveEvents(); renderEvents(); Toast.makeText(this, "Countdown duplicated", Toast.LENGTH_SHORT).show()
     }
