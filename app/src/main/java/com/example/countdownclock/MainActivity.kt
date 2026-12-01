@@ -231,7 +231,7 @@ class MainActivity : Activity() {
         }
 
         val eyebrow = TextView(this).apply {
-            text = "COUNTDOWN CLOCK  •  VERSION 7"
+            text = "COUNTDOWN CLOCK  •  VERSION 8"
             textSize = 10f
             letterSpacing = 0.12f
             setTextColor(palette.muted)
@@ -503,7 +503,23 @@ class MainActivity : Activity() {
             return
         }
 
-        shown.forEach { event -> eventList.addView(createEventCard(event), matchWrap()) }
+        shown.forEachIndexed { index, event ->
+            val item = createEventCard(event)
+            eventList.addView(item, matchWrap())
+            item.alpha = 0f
+            item.translationY = dp(18).toFloat()
+            item.scaleX = 0.985f
+            item.scaleY = 0.985f
+            item.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay((index * 55L).coerceAtMost(330L))
+                .setDuration(280L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        }
         updateCountdownTexts()
     }
 
@@ -538,6 +554,11 @@ class MainActivity : Activity() {
             setPadding(dp(10), 0, dp(2), 0)
             setOnClickListener {
                 event.favorite = !event.favorite
+                favoriteButton.animate().cancel()
+                favoriteButton.scaleX = 0.75f
+                favoriteButton.scaleY = 0.75f
+                favoriteButton.animate().scaleX(1f).scaleY(1f).setDuration(220L)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
                 saveEvents()
                 renderEvents()
             }
@@ -685,7 +706,7 @@ class MainActivity : Activity() {
     }
 
     private fun exportBackup() {
-        val data = JSONObject().put("app", "CountdownClock").put("version", 7).put("exportedAt", System.currentTimeMillis()).put("events", JSONArray().also { arr ->
+        val data = JSONObject().put("app", "CountdownClock").put("version", 8).put("exportedAt", System.currentTimeMillis()).put("events", JSONArray().also { arr ->
             events.forEach { e -> arr.put(JSONObject().put("id", e.id).put("title", e.title).put("target", e.target).put("favorite", e.favorite).put("createdAt", e.createdAt).put("category", e.category).put("notes", e.notes)) }
         })
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"; putExtra(Intent.EXTRA_TITLE, "countdown-backup.json") }
@@ -955,7 +976,7 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         events.forEach { event ->
             timerViews[event.id]?.text = formatRemaining(event.target, now)
-            progressViews[event.id]?.progress = progressPercent(event, now)
+            progressViews[event.id]?.setProgress(progressPercent(event, now), true)
             progressLabels[event.id]?.text = "TIME ELAPSED  •  ${progressPercent(event, now)}%"
         }
     }
