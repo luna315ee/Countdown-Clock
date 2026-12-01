@@ -12,7 +12,7 @@
         android:contentDescription="Custom countdown widget photo"
         android:visibility="gone" />
 
-    <View
+    <FrameLayout
         android:id="@+id/widgetOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
