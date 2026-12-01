@@ -11,12 +11,14 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -200,7 +202,16 @@ class MainActivity : Activity() {
                 } catch (_: Exception) {
                     // Some photo providers grant temporary access only.
                 }
+                val previousUri = event.imageUri
                 event.imageUri = uri.toString()
+                if (!previousUri.isNullOrBlank() && previousUri != event.imageUri) {
+                    try {
+                        contentResolver.releasePersistableUriPermission(
+                            android.net.Uri.parse(previousUri),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {}
+                }
                 saveEvents()
                 renderEvents()
                 Toast.makeText(this, "Widget photo updated", Toast.LENGTH_SHORT).show()
@@ -352,7 +363,18 @@ class MainActivity : Activity() {
         content.addView(eventList, matchWrap())
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
+            insets
+        }
         setContentView(root)
+        root.requestApplyInsets()
         updateControlLabels()
     }
 
@@ -457,7 +479,7 @@ class MainActivity : Activity() {
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
         return events
             .filter { !favoritesOnly || it.favorite }
-            .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }
+            .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) || it.category.contains(query, ignoreCase = true) || it.notes.contains(query, ignoreCase = true) }
             .sortedWith(
                 if (newestFirst) {
                     compareByDescending<CountdownEvent> { it.favorite }
@@ -700,7 +722,7 @@ class MainActivity : Activity() {
     }
 
     private fun duplicateEvent(event: CountdownEvent) {
-        val copy = CountdownEvent(UUID.randomUUID().toString(), "${event.title} (copy)", event.target, false, System.currentTimeMillis(), null, event.category, event.notes)
+        val copy = CountdownEvent(UUID.randomUUID().toString(), "${event.title} (copy)", event.target, false, System.currentTimeMillis(), event.imageUri, event.category, event.notes)
         events.add(copy); if (selectedWidgetId == null) selectedWidgetId = copy.id
         saveEvents(); renderEvents(); Toast.makeText(this, "Countdown duplicated", Toast.LENGTH_SHORT).show()
     }
@@ -735,7 +757,10 @@ class MainActivity : Activity() {
 
     private fun quickAddCountdown(label: String, durationMs: Long) {
         val now = System.currentTimeMillis()
-        val event = CountdownEvent(UUID.randomUUID().toString(), label, now + durationMs, false, now)
+        val target = if (label == "Tomorrow") {
+            Calendar.getInstance().apply { timeInMillis = now; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+        } else now + durationMs
+        val event = CountdownEvent(UUID.randomUUID().toString(), label, target, false, now)
         events.add(event)
         if (selectedWidgetId == null) selectedWidgetId = event.id
         saveEvents()
@@ -885,6 +910,14 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Delete") { _, _ ->
                 events.removeAll { it.id == event.id }
+                if (!event.imageUri.isNullOrBlank()) {
+                    try {
+                        contentResolver.releasePersistableUriPermission(
+                            android.net.Uri.parse(event.imageUri),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {}
+                }
                 if (selectedWidgetId == event.id) selectedWidgetId = null
                 saveEvents()
                 renderEvents()
