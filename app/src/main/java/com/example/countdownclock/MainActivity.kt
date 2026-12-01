@@ -554,10 +554,10 @@ class MainActivity : Activity() {
             setPadding(dp(10), 0, dp(2), 0)
             setOnClickListener {
                 event.favorite = !event.favorite
-                favoriteButton.animate().cancel()
-                favoriteButton.scaleX = 0.75f
-                favoriteButton.scaleY = 0.75f
-                favoriteButton.animate().scaleX(1f).scaleY(1f).setDuration(220L)
+                this.animate().cancel()
+                this.scaleX = 0.75f
+                this.scaleY = 0.75f
+                this.animate().scaleX(1f).scaleY(1f).setDuration(220L)
                     .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
                 saveEvents()
                 renderEvents()
