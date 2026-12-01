@@ -23,8 +23,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.DatePicker
-import android.widget.TimePicker
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
@@ -733,106 +731,70 @@ class MainActivity : Activity() {
         startActivity(Intent.createChooser(intent, "Share countdown"))
     }
 
-    private fun countdownEditorDialog(
-        dialogTitle: String,
-        initialTarget: Long,
-        initialName: String,
-        onSave: (String, Long) -> Unit
-    ) {
-        val p = palette
-        val initial = Calendar.getInstance().apply { timeInMillis = initialTarget }
-        val nameInput = EditText(this).apply {
-            hint = "Countdown name"
-            setText(initialName)
+    private fun showCreateCountdownDialog() {
+        val input = EditText(this).apply {
+            hint = "Event name"
             setSingleLine(true)
-            textSize = 16f
-            setTextColor(p.text)
-            setHintTextColor(p.muted)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = roundedBackground(p.card, p.border, 14)
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
         }
-        val dateHeading = TextView(this).apply {
-            text = "DATE"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.accent)
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        val datePicker = DatePicker(this).apply {
-            init(initial.get(Calendar.YEAR), initial.get(Calendar.MONTH), initial.get(Calendar.DAY_OF_MONTH), null)
-            calendarViewShown = true
-            setBackgroundColor(p.card)
-        }
-        val timeHeading = TextView(this).apply {
-            text = "TIME"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.accent)
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        val timePicker = TimePicker(this).apply {
-            setIs24HourView(false)
-            hour = initial.get(Calendar.HOUR_OF_DAY)
-            minute = initial.get(Calendar.MINUTE)
-        }
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            addView(nameInput, matchWrap())
-            addView(dateHeading, matchWrap())
-            addView(datePicker, matchWrap())
-            addView(timeHeading, matchWrap())
-            addView(timePicker, matchWrap())
-        }
-        val scroll = ScrollView(this).apply { addView(form) }
         val dialog = AlertDialog.Builder(this)
-            .setTitle(dialogTitle)
-            .setView(scroll)
+            .setTitle("New countdown")
+            .setMessage("Give your event a name.")
+            .setView(input)
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save", null)
+            .setPositiveButton("Choose date", null)
             .create()
         dialog.setOnShowListener {
-            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), -2)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val title = nameInput.text.toString().trim().ifBlank { "Untitled countdown" }
-                val chosen = Calendar.getInstance().apply {
-                    set(Calendar.YEAR, datePicker.year)
-                    set(Calendar.MONTH, datePicker.month)
-                    set(Calendar.DAY_OF_MONTH, datePicker.dayOfMonth)
-                    set(Calendar.HOUR_OF_DAY, timePicker.hour)
-                    set(Calendar.MINUTE, timePicker.minute)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                onSave(title, chosen.timeInMillis)
+                val name = input.text.toString().trim().ifBlank { "Untitled event" }
                 dialog.dismiss()
+                val now = System.currentTimeMillis()
+                showDateTimePicker(now + 86_400_000L) { selected ->
+                    events.add(
+                        CountdownEvent(UUID.randomUUID().toString(), name, selected, false, now)
+                    )
+                    if (selectedWidgetId == null) selectedWidgetId = events.last().id
+                    saveEvents()
+                    renderEvents()
+                    Toast.makeText(this, "Countdown added", Toast.LENGTH_SHORT).show()
+                }
             }
         }
         dialog.show()
     }
 
-    private fun showCreateCountdownDialog() {
-        val now = System.currentTimeMillis()
-        countdownEditorDialog("New countdown", now + 86_400_000L, "") { name, target ->
-            events.add(CountdownEvent(UUID.randomUUID().toString(), name, target, false, System.currentTimeMillis()))
-            if (selectedWidgetId == null) selectedWidgetId = events.last().id
-            saveEvents()
-            renderEvents()
-            Toast.makeText(this, "Countdown added", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     private fun showEditCountdownDialog(event: CountdownEvent) {
-        countdownEditorDialog("Edit countdown", event.target, event.title) { newTitle, selected ->
-            event.title = newTitle
-            event.target = selected
-            saveEvents()
-            renderEvents()
-            Toast.makeText(this, "Countdown updated", Toast.LENGTH_SHORT).show()
+        val input = EditText(this).apply {
+            setText(event.title)
+            setSingleLine(true)
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
         }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Edit countdown")
+            .setMessage("Change the event name, then choose its date and time.")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Choose date and time", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val newTitle = input.text.toString().trim().ifBlank { "Untitled event" }
+                dialog.dismiss()
+                showDateTimePicker(event.target) { selected ->
+                    event.title = newTitle
+                    event.target = selected
+                    saveEvents()
+                    renderEvents()
+                    Toast.makeText(this, "Countdown updated", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        dialog.show()
     }
 
-        private fun showDateTimePicker(initialTime: Long, onSelected: (Long) -> Unit) {
+    private fun showDateTimePicker(initialTime: Long, onSelected: (Long) -> Unit) {
         val initial = Calendar.getInstance().apply { timeInMillis = initialTime }
         DatePickerDialog(
             this,
